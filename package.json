@@ -13,7 +13,16 @@
     "react": "19.1.1",
     "react-native": "0.82.1",
     "@react-native/new-app-screen": "0.82.1",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "^5.5.2",
+    "@supabase/supabase-js": "^2.45.4",
+    "zustand": "^4.5.5",
+    "@ui-kitten/components": "^5.3.1",
+    "@eva-design/eva": "^2.1.2",
+    "@ui-kitten/eva-icons": "^5.3.1",
+    "react-native-svg": "^15.11.0",
+    "@react-native-async-storage/async-storage": "^1.23.1",
+    "react-native-get-random-values": "^1.11.0",
+    "react-native-url-polyfill": "^2.0.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

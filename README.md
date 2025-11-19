@@ -1,97 +1,165 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# ToDo en React Native + Supabase + UI Kitten + Zustand (Guía para estudiantes)
 
-# Getting Started
+Este proyecto es una app simple de lista de tareas pensada para enseñar React Native moderno, manejo de estado con Zustand, y backend como servicio con Supabase. Toda la interfaz de usuario está en español.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+Qué incluye
+- Pantalla de Login con Supabase Auth (email y contraseña).
+- Pantalla de Registro que además crea/actualiza un perfil en Postgres.
+- Lista de tareas con Crear, Actualizar (toggle de completado), Eliminar y actualizaciones en tiempo real.
+- UI hecha con UI Kitten; estado global manejado con Zustand.
 
-## Step 1: Start Metro
+Requisitos previos
+- Node 20 o superior (package.json ya lo especifica).
+- Android Studio (o Xcode si usas macOS y quieres iOS) y emulador/dispositivo.
+- Haber seguido la guía oficial: https://reactnative.dev/docs/set-up-your-environment
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+Instalación
+1) Instalar dependencias
+- npm install
+- iOS (solo macOS): cd ios && bundle install && bundle exec pod install
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+2) Ejecutar Metro (servidor de bundling)
+- npm start
 
-```sh
-# Using npm
-npm start
+3) Compilar y correr la app
+- Android: npm run android
+- iOS (macOS): npm run ios
 
-# OR using Yarn
-yarn start
-```
+Configuración de Supabase
+Este repo ya trae el cliente configurado en src\lib\supabase.ts con los valores de ejemplo. Para tu propio proyecto:
+- Abre src\lib\supabase.ts y coloca tu SUPABASE_URL y SUPABASE_ANON_KEY desde Supabase Dashboard → Settings → API.
+- Asegúrate de tener habilitado Realtime para la tabla todos (ver más abajo).
 
-## Step 2: Build and run your app
+Esquema de base de datos y políticas (RLS)
+Ejecuta este SQL en el editor de SQL de Supabase para crear tablas y políticas seguras por usuario.
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+-- Extensión UUID (si no está habilitada)
+create extension if not exists "pgcrypto";
 
-### Android
+-- Tabla de perfiles (opcional, simple)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text
+);
 
-```sh
-# Using npm
-npm run android
+-- Tabla de tareas
+create table if not exists public.todos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null,
+  completed boolean not null default false,
+  inserted_at timestamp with time zone not null default now()
+);
 
-# OR using Yarn
-yarn android
-```
+-- Habilitar RLS
+alter table public.profiles enable row level security;
+alter table public.todos enable row level security;
 
-### iOS
+-- Políticas: cada usuario ve y cambia solo sus filas
+create policy "Read own profile" on public.profiles
+  for select using (auth.uid() = id);
+create policy "Upsert own profile" on public.profiles
+  for insert with check (auth.uid() = id);
+create policy "Update own profile" on public.profiles
+  for update using (auth.uid() = id);
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
+create policy "Read own todos" on public.todos
+  for select using (auth.uid() = user_id);
+create policy "Insert own todos" on public.todos
+  for insert with check (auth.uid() = user_id);
+create policy "Update own todos" on public.todos
+  for update using (auth.uid() = user_id);
+create policy "Delete own todos" on public.todos
+  for delete using (auth.uid() = user_id);
 
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+-- Realtime: agregar la tabla a la publicación
+alter publication supabase_realtime add table public.todos;
 
-```sh
-bundle install
-```
+Habilitar Realtime
+- En Supabase Dashboard → Realtime, habilita Realtime para el esquema public o específicamente para la tabla todos.
 
-Then, and every time you update your native dependencies, run:
+Estructura del proyecto
+- App.tsx → Composición de proveedores UI (UI Kitten), status bar y ruteo simple según sesión.
+- src\lib\supabase.ts → Configuración del cliente Supabase para React Native (AsyncStorage para la sesión).
+- src\store\auth.ts → Store de autenticación con Zustand (init, login, register, logout).
+- src\store\todos.ts → Store de tareas con Zustand (CRUD + suscripción a Realtime).
+- src\screens\LoginScreen.tsx → UI de inicio de sesión.
+- src\screens\RegisterScreen.tsx → UI de registro.
+- src\screens\TodoScreen.tsx → UI de la lista de tareas.
+- android\app\src\main\AndroidManifest.xml → Permiso de Internet (ya incluido).
 
-```sh
-bundle exec pod install
-```
+Arquitectura de la app (alto nivel)
+- Capa de UI (React Native + UI Kitten): componentes visuales y pantallas. No contiene lógica de negocio compleja; delega en los stores.
+- Capa de Estado (Zustand): dos stores pequeños (auth y todos). La UI lee estado y ejecuta acciones expuestas por los stores.
+- Capa de Datos (Supabase): módulo único src\lib\supabase.ts que exporta el cliente oficial. Los stores llaman a supabase.from(...), supabase.auth..., etc.
+- Realtime: el store de todos abre un canal a Postgres para escuchar INSERT/UPDATE/DELETE filtrados por user_id y mantener la lista en sincronía.
+- Navegación: ruteo muy simple controlado en App.tsx según si hay sesión o no (login/register ↔ todo).
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+Zustand para principiantes (cómo y por qué)
+- ¿Qué es? Una librería minimalista de estado global: sin boilerplate, con una API directa.
+- Patrón usado aquí:
+  - Un archivo por store (auth.ts, todos.ts).
+  - Cada store expone: estado mínimo, flags de loading/error y acciones async.
+  - La UI usa useAuthStore(...) o useTodosStore(...) para leer y disparar acciones.
+- Ejemplos reales en el repo:
+  - Auth
+    - init(): lee la sesión actual y escucha cambios con supabase.auth.onAuthStateChange.
+    - login/register/logout(): delega en supabase.auth y actualiza flags de loading/error.
+  - Todos
+    - load(): trae tareas del usuario autenticado ordenadas por fecha.
+    - add/toggle/remove(): operaciones CRUD vía supabase.from('todos').
+    - startRealtime()/stopRealtime(): suscribe/desuscribe al canal de cambios de Postgres.
+- Buenas prácticas con Zustand
+  - Mantén el estado mínimo posible (evita duplicar datos que se puedan derivar).
+  - Agrupa la lógica de negocio en acciones del store; deja la UI limpia.
+  - Maneja errores en el store y expón mensajes listos para la UI.
+  - Si una pantalla necesita solo una parte del store, puedes usar selectores para evitar renders innecesarios: useTodosStore(s => s.items).
 
-```sh
-# Using npm
-npm run ios
+Patrones recomendados en este proyecto
+- Un único cliente de API por app (src\lib\supabase.ts) para centralizar configuración y sesión.
+- Stores pequeños y enfocados, con nombres de acciones que describen intención (add, toggle, remove).
+- Suscripciones Realtime encapsuladas en el store (no en la UI) y limpiadas en useEffect de la pantalla.
+- UI desacoplada: las pantallas no conocen detalles de la base de datos, solo usan el store.
+- Strings de UI en español para una experiencia consistente.
 
-# OR using Yarn
-yarn ios
-```
+Cómo funciona Realtime
+- El store crea un canal: supabase.channel('public:todos').on('postgres_changes', ...).
+- Se filtra por user_id para recibir solo eventos del usuario actual.
+- En cada evento:
+  - INSERT: agrega el nuevo item al inicio.
+  - UPDATE: reemplaza el item correspondiente.
+  - DELETE: quita el item por id.
+- stopRealtime elimina el canal al desmontar la pantalla.
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+Ejecutar la app (resumen)
+- npm start
+- En otra terminal: npm run android (o npm run ios en macOS)
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+Solución de problemas
+- TypeError: Network request failed
+  - Verifica que SUPABASE_URL y el anon key sean correctos en src\lib\supabase.ts.
+  - Asegúrate de que el emulador tenga Internet y que AndroidManifest incluya android.permission.INTERNET (ya está).
+- No se crean tareas
+  - Debes estar autenticado. El método add() sale si no hay usuario.
+  - Revisa las políticas RLS y que user_id sea auth.uid().
+  - Habilita Realtime si esperas ver cambios al instante.
+- iOS: errores de CocoaPods
+  - Ejecuta bundle install y luego bundle exec pod install dentro de ios.
 
-## Step 3: Modify your app
+FAQ (rápidas)
+- ¿Por qué Zustand y no Redux?
+  - Menos boilerplate, curva de aprendizaje más suave para principiantes, y suficiente para apps medianas.
+- ¿Dónde pongo lógica nueva?
+  - En el store correspondiente. Si es de usuario/autenticación, en auth.ts; si es de tareas, en todos.ts.
+- ¿Puedo agregar más pantallas?
+  - Sí, crea nuevas pantallas en src\screens y usa el patrón de ruteo simple de App.tsx o integra React Navigation si lo prefieres.
 
-Now that you have successfully run the app, let's make changes!
+Recursos recomendados
+- React Native: https://reactnative.dev
+- Zustand: https://github.com/pmndrs/zustand
+- Supabase: https://supabase.com/docs
+- UI Kitten: https://akveo.github.io/react-native-ui-kitten/
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Notas finales
+- No usamos Axios: el cliente oficial de Supabase cubre Auth, Postgres y Realtime.
+- El código es intencionalmente simple para enseñar: archivos mínimos y funciones claras.
