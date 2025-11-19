@@ -1,5 +1,3 @@
-// Supabase client setup for React Native
-// Keep it simple and readable for teaching purposes.
 import 'react-native-url-polyfill/auto';
 import 'react-native-get-random-values';
 import AsyncStorage from '@react-native-async-storage/async-storage';
